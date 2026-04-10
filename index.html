@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Green Fire Dashboard</title>
+<style>
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  background: radial-gradient(circle at bottom, #050505 0%, #0c0f0c 60%, #000 100%);
+  color: white;
+  overflow: hidden;
+}
+/* Green energy layer */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+
+  background:
+    radial-gradient(circle at 50% 90%, rgba(0,255,120,0.25), transparent 60%),
+    radial-gradient(circle at 30% 100%, rgba(0,200,90,0.15), transparent 70%),
+    radial-gradient(circle at 70% 100%, rgba(0,180,70,0.12), transparent 75%);
+
+  filter: blur(60px);
+  animation: greenPulse 6s ease-in-out infinite alternate;
+}
+
+@keyframes greenPulse {
+  0% { opacity: 0.6; transform: scale(1); }
+  100% { opacity: 0.9; transform: scale(1.05); }
+}
+@keyframes flicker {0%{opacity:0.03}50%{opacity:0.07}100%{opacity:0.03}}
+.app { max-width: 375px; margin: 0 auto; min-height: 100vh; position: relative; }
+
+/* Screens */
+.screen { position: absolute; width: 100%; height: 100%; padding: 20px; box-sizing: border-box; display: none; }
+.screen.active { display: block; }
+
+/* Dashboard */
+h1 { text-align: center; margin-top: 20px; }
+#quote { text-align: center; color:#0f0; font-style:italic; margin-top:10px; font-size:14px; }
+.grid { margin-top: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+.tile {
+  background: rgba(0,30,0,0.7);
+  border-radius: 16px;
+  padding: 20px;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.3s ease;
+  box-shadow: 0 0 20px rgba(0,255,100,0.1);
+  position: relative;
+}
+.tile:hover { transform: scale(1.05); box-shadow:0 0 30px rgba(0,255,100,0.5); }
+.tile-title { font-weight: bold; }
+.tile-sub { font-size: 14px; opacity:0.7; }
+
+/* Orb indicator */
+.orb {
+  width:14px; height:14px;
+  border-radius:50%;
+  position:absolute;
+  top:10px; right:10px;
+  transition:0.3s;
+}
+
+/* Detail screen */
+#detailScreen { backdrop-filter: blur(8px); background: rgba(0,0,0,0.7); border-radius: 20px; padding: 20px; }
+.detail-header { display:flex; align-items:center; gap:15px; }
+.detail-header button { background:none; border:none; color:white; font-size:20px; cursor:pointer; }
+.actions { margin-top:30px; line-height:1.8; }
+.actions div { color:#b8ffb8; padding:5px 0; }
+.question { position:absolute; bottom:40px; width:calc(100% - 40px); text-align:center; }
+.buttons { display:flex; justify-content:space-around; margin-top:10px; }
+button.yes { background:#1db954; border:none; padding:12px 25px; border-radius:25px; color:white; font-weight:bold; }
+button.no { background:#333; border:none; padding:12px 25px; border-radius:25px; color:white; }
+.feedback { margin-top:15px; font-size:14px; opacity:0.8; }
+.pop { animation: flamePop 0.4s ease; }
+@keyframes flamePop {0%{transform:scale(1);}50%{transform:scale(1.4);}100%{transform:scale(1);}}
+
+#adminToggle {
+  position:absolute; top:12px; right:14px; width:18px; height:22px; opacity:0.12; cursor:pointer; z-index:100;
+}
+#adminToggle:hover { opacity:0.5; }
+
+/* Admin */
+textarea,input[type=text]{width:100%; background:#0e1813; color:white; border:1px solid #1f3329; border-radius:10px; padding:10px; margin-bottom:12px; box-sizing:border-box;}
+h3 { margin-bottom:4px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Admin Icon -->
+  <svg id="adminToggle" viewBox="0 0 24 24"><path fill="#00ff6a" d="M12 2C10 6 14 8 9 13c-2 2-2 6 3 7 6-1 6-6 4-9-1-2-4-3-4-9z"/></svg>
+
+  <!-- Dashboard -->
+  <div id="dashboard" class="screen active">
+    <h1>Viriditas Vestae</h1>
+    <div id="quote">Tend your flame today, and the fire grows stronger.</div>
+    <div class="grid" id="tileGrid"></div>
+  </div>
+
+  <!-- Detail Screen -->
+  <div id="detailScreen" class="screen">
+    <div class="detail-header">
+      <button id="backBtn">←</button>
+      <h2 id="detailTitle"></h2>
+    </div>
+    <div class="actions" id="actionsList"></div>
+    <div class="question">
+      <p>Did you do these things today?</p>
+      <div class="buttons">
+        <button id="yesBtn" class="yes">YES</button>
+        <button id="noBtn" class="no">NO</button>
+      </div>
+      <div id="feedback" class="feedback"></div>
+    </div>
+  </div>
+
+  <!-- Admin Screen -->
+  <div id="adminScreen" class="screen">
+    <h2>Admin Mode</h2>
+    <div id="adminEditor"></div>
+    <button onclick="saveAdmin()">Save Changes</button>
+    <button class="no" onclick="exitAdmin()">Exit</button>
+  </div>
+</div>
+
+<script>
+// ---------------- Data ----------------
+const projects = {
+  family:{name:"Family",actions:["Play with daughter","Walk dog","Call spouse"],lastCompleted:null},
+  health:{name:"Health",actions:["Take vitamins","Exercise","Eat well"],lastCompleted:null},
+  career:{name:"Career",actions:["Prepare lesson plan","Grade papers","Plan next class"],lastCompleted:null},
+  book:{name:"Book",actions:["Write 300 words","Edit previous scene","Review notes"],lastCompleted:null},
+  birdwatching:{name:"Birdwatching",actions:["Check eBird lists","Log sightings","Research species"],lastCompleted:null},
+  hobbies:{name:"Other Projects",actions:["Check blog","Update Coffee Companion","Personal coding project"],lastCompleted:null}
+};
+
+// ---------------- Elements ----------------
+const tileGrid = document.getElementById("tileGrid");
+const dashboard = document.getElementById("dashboard");
+const detailScreen = document.getElementById("detailScreen");
+const detailTitle = document.getElementById("detailTitle");
+const actionsList = document.getElementById("actionsList");
+const feedback = document.getElementById("feedback");
+let currentProject = null;
+
+// ---------------- Init ----------------
+loadFromStorage();
+renderDashboard();
+initQuotes();
+
+// ---------------- Functions ----------------
+function renderDashboard(){
+  tileGrid.innerHTML="";
+  Object.keys(projects).forEach(id=>{
+    const p=projects[id];
+    const days=calculateDays(p.lastCompleted);
+    let status="Not tended yet";
+    if(days===0) status="Tended today";
+    else if(days!==null) status=`${days} day(s) ago`;
+    const orbStyle = getOrbStyle(days);
+    const tile=document.createElement("div");
+    tile.className="tile";
+    tile.dataset.id=id;
+    tile.innerHTML=`
+      <div class="tile-title">${p.name}</div>
+      <div class="orb" style="background:${orbStyle.bg};box-shadow:${orbStyle.shadow}"></div>
+      <div class="tile-sub">${status}</div>
+    `;
+    tile.addEventListener("click",()=>openDetail(id));
+    tileGrid.appendChild(tile);
+  });
+}
+
+function getOrbStyle(days){
+  if(days===0) return {bg:"#00ff6a",shadow:"0 0 12px rgba(0,255,106,0.9)"}; // super bright
+  if(days===1) return {bg:"#00e35f",shadow:"0 0 8px rgba(0,227,95,0.6)"}; 
+  if(days===2) return {bg:"#33aa44",shadow:"0 0 6px rgba(51,170,68,0.4)"}; // more faded, slightly muted
+  if(days===3) return {bg:"#227733",shadow:"0 0 4px rgba(34,119,51,0.3)"}; // noticeably darker
+  if(days>=4) return {bg:"#112211",shadow:"0 0 2px rgba(17,34,17,0.2)"}; // almost gray/faded
+  return {bg:"#39513a",shadow:"0 0 2px rgba(57,81,58,0.3)"};
+}
+    
+function openDetail(id){
+  currentProject=projects[id];
+  detailTitle.textContent=currentProject.name;
+  actionsList.innerHTML=currentProject.actions.map(a=>`<div>• ${a}</div>`).join("");
+  feedback.textContent="";
+  dashboard.classList.remove("active");
+  detailScreen.classList.add("active");
+}
+
+document.getElementById("backBtn").addEventListener("click",()=>{
+  detailScreen.classList.remove("active");
+  dashboard.classList.add("active");
+  renderDashboard();
+});
+
+document.getElementById("yesBtn").addEventListener("click",()=>{
+  currentProject.lastCompleted=new Date().toISOString().split("T")[0];
+  saveToStorage();
+  feedback.textContent="Flame tended.";
+  const orb=document.querySelector(`.tile[data-id="${getCurrentTileId()}"] .orb`);
+  if(orb) orb.classList.add("pop");
+  setTimeout(()=>{if(orb) orb.classList.remove("pop"); detailScreen.classList.remove("active"); dashboard.classList.add("active"); renderDashboard();},800);
+});
+
+document.getElementById("noBtn").addEventListener("click",()=>{
+  feedback.textContent="Go tend this flame.";
+  setTimeout(()=>{detailScreen.classList.remove("active"); dashboard.classList.add("active");},800);
+});
+
+function getCurrentTileId(){return Object.keys(projects).find(id=>projects[id]===currentProject);}
+function calculateDays(dateString){if(!dateString) return null; const last=new Date(dateString); const today=new Date(); return Math.floor((today-last)/(1000*60*60*24));}
+function saveToStorage(){localStorage.setItem("greenFireData",JSON.stringify(projects));}
+function loadFromStorage(){const stored=localStorage.getItem("greenFireData"); if(stored){const parsed=JSON.parse(stored); Object.assign(projects,parsed);}}
+
+// ---------------- Quotes ----------------
+const quotes=[
+  "Do the task in front of you.",
+  "Chop wood, carry water.",
+  "If done with your whole heart, even sweeping becomes sacred",
+  "Greatness is built in repetitions.",
+  "Restore order to  your domain.",
+    "The mystery of human existence lies not in just staying alive, but in finding something to live for.",
+    "If you can attach meaning to the mundane, you unlock human excellence.",
+    "Obstacles do not block the path. Obstacles are the path.",
+    "Waste no more time arguing what a great man should be. Just be one.",
+    "Today is good day to declare victory over yesterday.",
+    "Time laboring does not differ from time praying",
+    "How long will you wait before you demand the best of yourself?",
+    "What you repeat becomes who you are.",
+    "The quiet work is the real work.",
+    "You have power over your mind, not outside events. Realize this and you will find strength.",
+    "Teddy Roosevelt: Do what you can with what you have where you are.",
+    "Teddy Roosevelt: The bet prize that life has to offer  is the chance to work hard at work worth doing.",
+    "The only person you are destined to become is the person you decide to be.",
+    "Success is nothing more than a few simple disciplines practiced every day.",
+];
+
+function initQuotes(){
+  let qIndex=0;
+  setInterval(()=>{
+    document.getElementById('quote').textContent=quotes[qIndex];
+    qIndex=(qIndex+1)%quotes.length;
+  },5000);
+}
+
+// ---------------- Admin Mode ----------------
+const adminToggle = document.getElementById("adminToggle");
+const adminScreen = document.getElementById("adminScreen");
+const adminEditor = document.getElementById("adminEditor");
+
+adminToggle.addEventListener("click",enterAdmin);
+
+function enterAdmin(){
+  dashboard.classList.remove("active");
+  adminScreen.classList.add("active");
+  adminEditor.innerHTML="";
+  Object.keys(projects).forEach(id=>{
+    adminEditor.innerHTML+=`
+      <h3>${id}</h3>
+      <input type="text" id="title-${id}" value="${projects[id].name}">
+      <textarea id="actions-${id}">${projects[id].actions.join("\n")}</textarea>
+    `;
+  });
+}
+
+function saveAdmin(){
+  Object.keys(projects).forEach(id=>{
+    projects[id].name=document.getElementById(`title-${id}`).value;
+    projects[id].actions=document.getElementById(`actions-${id}`).value.split("\n").filter(x=>x.trim()!=="");
+  });
+  saveToStorage();
+  renderDashboard();
+  exitAdmin();
+}
+
+function exitAdmin(){
+  adminScreen.classList.remove("active");
+  dashboard.classList.add("active");
+}
+</script>
+</body>
+</html>
